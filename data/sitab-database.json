@@ -1,0 +1,92 @@
+{
+  "USERS": [],
+  "SISWA": [],
+  "KELAS": [
+    {
+      "KELAS_ID": "KLS-1A",
+      "NAMA_KELAS": "KELAS 1A",
+      "TINGKAT": 1,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-1B",
+      "NAMA_KELAS": "KELAS 1B",
+      "TINGKAT": 1,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-2A",
+      "NAMA_KELAS": "KELAS 2A",
+      "TINGKAT": 2,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-2B",
+      "NAMA_KELAS": "KELAS 2B",
+      "TINGKAT": 2,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-3",
+      "NAMA_KELAS": "KELAS 3",
+      "TINGKAT": 3,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-4",
+      "NAMA_KELAS": "KELAS 4",
+      "TINGKAT": 4,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-5A",
+      "NAMA_KELAS": "KELAS 5A",
+      "TINGKAT": 5,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-5B",
+      "NAMA_KELAS": "KELAS 5B",
+      "TINGKAT": 5,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-6A",
+      "NAMA_KELAS": "KELAS 6A",
+      "TINGKAT": 6,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    },
+    {
+      "KELAS_ID": "KLS-6B",
+      "NAMA_KELAS": "KELAS 6B",
+      "TINGKAT": 6,
+      "WALI_KELAS_ID": "",
+      "STATUS": "AKTIF"
+    }
+  ],
+  "ORANG_TUA": [],
+  "RELASI_ORANG_TUA": [],
+  "TRANSAKSI": [],
+  "PENGAJUAN_PENARIKAN": [],
+  "PENGATURAN": {
+    "NAMA_SEKOLAH": "MI Muslimat NU",
+    "ALAMAT_SEKOLAH": "Jl. Pendidikan Islam No. 12, Indonesia",
+    "KEPALA_SEKOLAH": "Hj. Siti Aminah, S.Pd.I",
+    "TAHUN_PELAJARAN": "2026/2027",
+    "NOMINAL_TABUNGAN_WAJIB": "2000",
+    "JAM_SESI_PAGI": "07:00 - 10:30 WIB",
+    "JAM_SESI_SIANG": "10:31 - 14:30 WIB",
+    "GAS_WEBAPP_URL": ""
+  },
+  "AUDIT_LOG": [],
+  "BACKUP_LOG": []
+}

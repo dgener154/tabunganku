@@ -1,0 +1,6 @@
+{
+  "name": "SITAB – Sistem Informasi Tabungan Siswa",
+  "description": "Aplikasi web manajemen tabungan siswa MI Muslimat NU dengan autentikasi 4 role, pencatatan transaksi, persetujuan penarikan, laporan 5 format, migrasi Excel, backup, dan audit log.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
