@@ -27,6 +27,7 @@ export interface SessionRecord {
   userId: string;
   createdAt: number;
   expiresAt: number;
+  parentStudentId?: string;
 }
 
 export interface DatabaseSchema {
@@ -97,13 +98,17 @@ export function sanitizeUser(user: StoredUser, db?: DatabaseSchema): SafeUser {
       safe.assignedClassIds = db.KELAS.filter((k) => k.WALI_KELAS_ID === user.USER_ID).map((k) => k.KELAS_ID);
     }
     if (user.ROLE === 'ORANG_TUA') {
-      const parent = db.ORANG_TUA.find((o) => o.USER_ID === user.USER_ID);
-      if (parent) {
-        safe.linkedStudentIds = db.RELASI_ORANG_TUA.filter(
-          (r) => r.ORANG_TUA_ID === parent.ORANG_TUA_ID && r.STATUS === 'AKTIF'
-        ).map((r) => r.SISWA_ID);
+      if (user.USER_ID.startsWith('WALI-') && Array.isArray(user.linkedStudentIds)) {
+        safe.linkedStudentIds = [...user.linkedStudentIds];
       } else {
-        safe.linkedStudentIds = [];
+        const parent = db.ORANG_TUA.find((o) => o.USER_ID === user.USER_ID);
+        if (parent) {
+          safe.linkedStudentIds = db.RELASI_ORANG_TUA.filter(
+            (r) => r.ORANG_TUA_ID === parent.ORANG_TUA_ID && r.STATUS === 'AKTIF'
+          ).map((r) => r.SISWA_ID);
+        } else {
+          safe.linkedStudentIds = [];
+        }
       }
     }
   }
@@ -132,6 +137,7 @@ const INITIAL_SETTINGS: PengaturanMap = {
   JAM_SESI_PAGI: '07:00 - 10:30 WIB',
   JAM_SESI_SIANG: '10:31 - 14:30 WIB',
   GAS_WEBAPP_URL: '',
+  LOGO_SEKOLAH: '',
 };
 
 function createEmptyDatabase(): DatabaseSchema {
@@ -273,6 +279,9 @@ export function getAccessibleStudentIds(db: DatabaseSchema, user: StoredUser): S
     return new Set(db.SISWA.filter((s) => classIds.has(s.KELAS_ID)).map((s) => s.SISWA_ID));
   }
   if (user.ROLE === 'ORANG_TUA') {
+    if (user.USER_ID.startsWith('WALI-') && Array.isArray(user.linkedStudentIds)) {
+      return new Set(user.linkedStudentIds);
+    }
     const parent = db.ORANG_TUA.find((o) => o.USER_ID === user.USER_ID);
     if (!parent) return new Set();
     return new Set(

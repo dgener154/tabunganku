@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, GraduationCap, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { SitabLogo } from '../components/SitabLogo';
 import { useAuth } from '../hooks/useAuth';
 
 export function LoginPage() {
-  const { user, bootstrapStatus, login, bootstrapAdmin, changePassword, logout } = useAuth();
+  const { user, bootstrapStatus, login, parentLogin, bootstrapAdmin, changePassword, logout } = useAuth();
 
   // Login form state
+  const [loginMode, setLoginMode] = useState<'staff' | 'parent'>('staff');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  // Parent (Wali Murid) NIS login state
+  const [nis, setNis] = useState('');
+  const [namaSiswa, setNamaSiswa] = useState('');
 
   // First-run Admin Setup state
   const [setupUsername, setSetupUsername] = useState('admin');
@@ -38,6 +43,19 @@ export function LoginPage() {
       await login(username.trim(), password);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal masuk ke sistem.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleParentLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await parentLogin(nis.trim(), namaSiswa.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'NIS atau Nama Lengkap Siswa tidak ditemukan.');
     } finally {
       setSubmitting(false);
     }
@@ -103,7 +121,12 @@ export function LoginPage() {
           }}
         />
         <div className="relative z-10">
-          <SitabLogo size="lg" variant="light" subtitle="Sistem Informasi Tabungan Siswa" />
+          <SitabLogo
+            size="lg"
+            variant="light"
+            subtitle="Sistem Informasi Tabungan Siswa"
+            logoUrl={bootstrapStatus?.schoolLogo}
+          />
         </div>
 
         <div className="relative z-10 max-w-xl space-y-8 my-auto py-10">
@@ -153,7 +176,7 @@ export function LoginPage() {
         <div className="w-full max-w-md mx-auto space-y-8">
           {/* Mobile Brand Header */}
           <div className="lg:hidden flex items-center justify-between pb-6 border-b border-slate-200">
-            <SitabLogo size="md" variant="dark" subtitle={schoolName} />
+            <SitabLogo size="md" variant="dark" subtitle={schoolName} logoUrl={bootstrapStatus?.schoolLogo} />
           </div>
 
           {/* MODE 1: Forced Password Change for New Parent / Reset Account */}
@@ -376,8 +399,50 @@ export function LoginPage() {
                   Masuk ke SITAB
                 </h2>
                 <p className="text-sm text-slate-600">
-                  Gunakan username dan password akun sekolah Anda untuk melanjutkan.
+                  {loginMode === 'parent'
+                    ? 'Masukkan NIS dan Nama Lengkap putra/putri Anda untuk melihat saldo dan riwayat tabungan.'
+                    : 'Gunakan username dan password akun sekolah Anda untuk melanjutkan.'}
                 </p>
+              </div>
+
+              {/* Segmented Login Mode Switcher */}
+              <div
+                role="tablist"
+                aria-label="Pilih jenis akses masuk"
+                className="bg-slate-100 p-1 rounded-lg grid grid-cols-2 gap-1 border border-slate-200"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginMode === 'staff'}
+                  onClick={() => {
+                    setLoginMode('staff');
+                    setError(null);
+                  }}
+                  className={`h-10 px-3 text-xs sm:text-sm font-semibold rounded-md transition-all whitespace-nowrap ${
+                    loginMode === 'staff'
+                      ? 'bg-white text-[#0B1F3A] shadow-sm border border-slate-200/80'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Admin / Guru
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginMode === 'parent'}
+                  onClick={() => {
+                    setLoginMode('parent');
+                    setError(null);
+                  }}
+                  className={`h-10 px-3 text-xs sm:text-sm font-semibold rounded-md transition-all whitespace-nowrap ${
+                    loginMode === 'parent'
+                      ? 'bg-white text-[#0B1F3A] shadow-sm border border-slate-200/80'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Wali Murid (NIS)
+                </button>
               </div>
 
               {error && (
@@ -390,62 +455,109 @@ export function LoginPage() {
                 </div>
               )}
 
-              <form onSubmit={handleLogin} className="space-y-5">
-                <div>
-                  <label htmlFor="login-username" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Username
-                  </label>
-                  <input
-                    id="login-username"
-                    type="text"
-                    autoComplete="username"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="w-full h-11 px-3.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] focus:border-[#1D4ED8]"
-                    placeholder="Masukkan username Anda"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Password
-                  </label>
-                  <div className="relative">
+              {loginMode === 'staff' ? (
+                <form onSubmit={handleLogin} className="space-y-5">
+                  <div>
+                    <label htmlFor="login-username" className="block text-sm font-medium text-slate-700 mb-1.5">
+                      Username
+                    </label>
                     <input
-                      id="login-password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
+                      id="login-username"
+                      type="text"
+                      autoComplete="username"
                       required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full h-11 pl-3.5 pr-11 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] focus:border-[#1D4ED8]"
-                      placeholder="Masukkan password Anda"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="w-full h-11 px-3.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] focus:border-[#1D4ED8]"
+                      placeholder="Masukkan username Anda"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center text-slate-500 hover:text-slate-800 rounded"
-                      aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
                   </div>
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full h-11 inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  <Lock className="h-4 w-4" />
-                  {submitting ? 'Memverifikasi...' : 'Masuk ke Aplikasi'}
-                </button>
-              </form>
+                  <div>
+                    <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-1.5">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full h-11 pl-3.5 pr-11 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] focus:border-[#1D4ED8]"
+                        placeholder="Masukkan password Anda"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center text-slate-500 hover:text-slate-800 rounded"
+                        aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full h-11 inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Lock className="h-4 w-4" />
+                    {submitting ? 'Memverifikasi...' : 'Masuk ke Aplikasi'}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleParentLogin} className="space-y-5">
+                  <div>
+                    <label htmlFor="parent-nis" className="block text-sm font-medium text-slate-700 mb-1.5">
+                      NIS Siswa
+                    </label>
+                    <input
+                      id="parent-nis"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      required
+                      value={nis}
+                      onChange={(e) => setNis(e.target.value)}
+                      className="w-full h-11 px-3.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] focus:border-[#1D4ED8]"
+                      placeholder="Contoh: 2026001"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="parent-student-name" className="block text-sm font-medium text-slate-700 mb-1.5">
+                      Nama Lengkap Siswa
+                    </label>
+                    <input
+                      id="parent-student-name"
+                      type="text"
+                      autoComplete="off"
+                      required
+                      value={namaSiswa}
+                      onChange={(e) => setNamaSiswa(e.target.value)}
+                      className="w-full h-11 px-3.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] focus:border-[#1D4ED8]"
+                      placeholder="Sesuai data siswa di sekolah"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full h-11 inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#132C52] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <GraduationCap className="h-4 w-4" />
+                    {submitting ? 'Memverifikasi...' : 'Masuk Portal Wali Murid'}
+                  </button>
+                </form>
+              )}
 
               <div className="pt-5 border-t border-slate-200 text-xs text-slate-500 leading-relaxed">
-                Akun Orang Tua, Wali Kelas, dan Petugas Tabungan dibuat oleh Administrator {schoolName}. Jika lupa
-                password, hubungi bagian administrasi sekolah.
+                {loginMode === 'parent'
+                  ? `Pastikan NIS dan Nama Lengkap siswa sesuai dengan yang terdaftar di ${schoolName}. Jika mengalami kendala masuk, hubungi Wali Kelas atau Administrator sekolah.`
+                  : `Akun Pengelola (Admin, Petugas Tabungan, Wali Kelas) dan akun Orang Tua terdaftar dibuat oleh Administrator ${schoolName}. Jika lupa password, hubungi bagian administrasi sekolah.`}
               </div>
             </div>
           )}

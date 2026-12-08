@@ -8,6 +8,7 @@ interface AuthContextValue {
   bootstrapStatus: BootstrapStatusResponse | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
+  parentLogin: (nis: string, namaSiswa: string) => Promise<void>;
   bootstrapAdmin: (payload: {
     username: string;
     namaLengkap: string;
@@ -55,6 +56,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api.getSettings();
       setSettings(res.settings);
+      setBootstrapStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              schoolName: res.settings.NAMA_SEKOLAH || prev.schoolName,
+              schoolAddress: res.settings.ALAMAT_SEKOLAH || prev.schoolAddress,
+              academicYear: res.settings.TAHUN_PELAJARAN || prev.academicYear,
+              schoolLogo: res.settings.LOGO_SEKOLAH || '',
+            }
+          : prev
+      );
     } catch {
       // Ignore if not signed in
     }
@@ -71,6 +83,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await api.me();
       setSettings(me.settings);
     }
+  }, []);
+
+  const parentLogin = useCallback(async (nis: string, namaSiswa: string) => {
+    const res = await api.parentLogin(nis, namaSiswa);
+    if (!res?.token || !res?.user) {
+      throw new Error('Respons server tidak valid saat masuk sebagai wali murid. Silakan coba lagi.');
+    }
+    setApiToken(res.token);
+    setUser(res.user);
+    const me = await api.me();
+    setSettings(me.settings);
   }, []);
 
   const bootstrapAdmin = useCallback(
@@ -115,6 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         bootstrapStatus,
         loading,
         login,
+        parentLogin,
         bootstrapAdmin,
         changePassword,
         logout,

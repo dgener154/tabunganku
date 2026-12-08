@@ -85,8 +85,20 @@
     "NOMINAL_TABUNGAN_WAJIB": "2000",
     "JAM_SESI_PAGI": "07:00 - 10:30 WIB",
     "JAM_SESI_SIANG": "10:31 - 14:30 WIB",
-    "GAS_WEBAPP_URL": ""
+    "GAS_WEBAPP_URL": "",
+    "LOGO_SEKOLAH": ""
   },
-  "AUDIT_LOG": [],
+  "AUDIT_LOG": [
+    {
+      "LOG_ID": "LOG-MXE496WV-D1BF19D7",
+      "TIMESTAMP": "2026-12-08T03:05:00.991Z",
+      "USER_ID": "ANON",
+      "USERNAME": "nis:9999999",
+      "AKTIVITAS": "LOGIN_WALI_GAGAL",
+      "MODUL": "AUTH",
+      "REFERENSI": "PARENT_NIS",
+      "KETERANGAN": "Percobaan masuk wali murid dengan NIS dan nama siswa tidak cocok."
+    }
+  ],
   "BACKUP_LOG": []
 }

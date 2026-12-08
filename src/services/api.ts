@@ -96,6 +96,7 @@ export interface BootstrapStatusResponse {
   schoolName: string;
   schoolAddress: string;
   academicYear: string;
+  schoolLogo?: string;
 }
 
 export interface LoginResponse {
@@ -165,6 +166,12 @@ export const api = {
     request<LoginResponse>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
+    }),
+
+  parentLogin: (nis: string, namaSiswa: string) =>
+    request<LoginResponse>('/api/auth/parent-login', {
+      method: 'POST',
+      body: JSON.stringify({ nis, namaSiswa }),
     }),
 
   me: () => request<{ user: SafeUser; settings: PengaturanMap }>('/api/auth/me'),

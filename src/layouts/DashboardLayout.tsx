@@ -63,7 +63,7 @@ export function DashboardLayout({ activePage, onNavigate, children }: DashboardL
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full bg-[#0B1F3A] text-white">
       <div className="h-16 px-5 flex items-center justify-between border-b border-white/10 shrink-0">
-        <SitabLogo size="sm" variant="light" subtitle={schoolName} />
+        <SitabLogo size="sm" variant="light" subtitle={schoolName} logoUrl={settings?.LOGO_SEKOLAH} />
         <button
           type="button"
           onClick={() => setMobileOpen(false)}

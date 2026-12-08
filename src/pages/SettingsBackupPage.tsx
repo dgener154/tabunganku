@@ -1,12 +1,75 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, DatabaseBackup, Download, RotateCcw, Save } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  DatabaseBackup,
+  Download,
+  ImagePlus,
+  RotateCcw,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { SitabLogo } from '../components/SitabLogo';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../services/api';
 import type { BackupRecord, PengaturanMap } from '../types';
 import { formatDateTimeJakarta } from '../utils/format';
 
+const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+
+function resizeLogoFileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!ALLOWED_LOGO_TYPES.includes(file.type)) {
+      reject(new Error('Format file harus PNG, JPG, atau WebP.'));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error('Ukuran file gambar maksimal 5 MB sebelum dioptimalkan.'));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file logo.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('File gambar tidak dapat diproses.'));
+      img.onload = () => {
+        const maxDim = 320;
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Browser tidak mendukung pemrosesan gambar.'));
+          return;
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        let output = canvas.toDataURL('image/png');
+        if (output.length > 680_000) {
+          output = canvas.toDataURL('image/jpeg', 0.85);
+        }
+        resolve(output);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function SettingsBackupPage() {
   const { refreshSettings } = useAuth();
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+
   const [form, setForm] = useState<PengaturanMap>({
     NAMA_SEKOLAH: '',
     ALAMAT_SEKOLAH: '',
@@ -16,10 +79,12 @@ export function SettingsBackupPage() {
     JAM_SESI_PAGI: '',
     JAM_SESI_SIANG: '',
     GAS_WEBAPP_URL: '',
+    LOGO_SEKOLAH: '',
   });
   const [backups, setBackups] = useState<BackupRecord[]>([]);
   const [backupNote, setBackupNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [restoreConfirmId, setRestoreConfirmId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,13 +92,53 @@ export function SettingsBackupPage() {
 
   const loadAll = useCallback(async () => {
     const [setRes, bkpRes] = await Promise.all([api.getSettings(), api.getBackups()]);
-    setForm(setRes.settings);
+    setForm({
+      ...setRes.settings,
+      LOGO_SEKOLAH: setRes.settings.LOGO_SEKOLAH || '',
+    });
     setBackups(bkpRes.backups);
   }, []);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setSuccess(null);
+    setUploadingLogo(true);
+    try {
+      const optimizedDataUrl = await resizeLogoFileToDataUrl(file);
+      const nextForm = { ...form, LOGO_SEKOLAH: optimizedDataUrl };
+      setForm(nextForm);
+      await api.updateSettings({ LOGO_SEKOLAH: optimizedDataUrl });
+      await refreshSettings();
+      setSuccess('Logo lembaga berhasil diunggah dan langsung diterapkan pada halaman login, sidebar, dan bukti transaksi.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengunggah logo lembaga.');
+    } finally {
+      setUploadingLogo(false);
+      if (logoInputRef.current) logoInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    setError(null);
+    setSuccess(null);
+    setUploadingLogo(true);
+    try {
+      setForm((prev) => ({ ...prev, LOGO_SEKOLAH: '' }));
+      await api.updateSettings({ LOGO_SEKOLAH: '' });
+      await refreshSettings();
+      setSuccess('Logo lembaga dihapus. Sistem kembali menggunakan logo standar SITAB.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menghapus logo lembaga.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,8 +191,8 @@ export function SettingsBackupPage() {
       <div>
         <h2 className="font-display text-2xl font-bold text-[#0B1F3A]">Pengaturan Sekolah & Backup Data</h2>
         <p className="text-sm text-slate-600 mt-1">
-          Kelola identitas sekolah, nominal default tabungan wajib, integrasi URL Google Apps Script, serta cadangan
-          database.
+          Kelola identitas sekolah, logo lembaga, nominal default tabungan wajib, integrasi URL Google Apps Script,
+          serta cadangan database.
         </p>
       </div>
 
@@ -106,9 +211,58 @@ export function SettingsBackupPage() {
       )}
 
       {/* School Settings Form */}
-      <form onSubmit={handleSaveSettings} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+      <form onSubmit={handleSaveSettings} className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
         <div className="border-b border-slate-200 pb-3">
-          <h3 className="font-display font-bold text-base text-[#0B1F3A]">Identitas Sekolah & Konfigurasi</h3>
+          <h3 className="font-display font-bold text-base text-[#0B1F3A]">Identitas Sekolah, Logo Lembaga & Konfigurasi</h3>
+        </div>
+
+        {/* Institutional Logo Upload Section */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 pb-6 border-b border-slate-200">
+          <div className="flex items-center gap-4">
+            <SitabLogo
+              size="lg"
+              variant="dark"
+              showText={false}
+              logoUrl={form.LOGO_SEKOLAH}
+            />
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-[#0B1F3A]">Logo Lembaga / Sekolah</div>
+              <p className="text-xs text-slate-500 max-w-md leading-relaxed">
+                Unggah logo resmi madrasah/sekolah (format PNG, JPG, atau WebP). Logo otomatis dioptimalkan dan
+                ditampilkan di halaman login, sidebar, serta bukti transaksi cetak/PDF.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleLogoFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadingLogo}
+              onClick={() => logoInputRef.current?.click()}
+              className="h-10 inline-flex items-center gap-2 px-4 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#132C52] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <ImagePlus className="h-4 w-4" />
+              {uploadingLogo ? 'Mengunggah...' : form.LOGO_SEKOLAH ? 'Ganti Logo' : 'Upload Logo Lembaga'}
+            </button>
+            {form.LOGO_SEKOLAH && (
+              <button
+                type="button"
+                disabled={uploadingLogo}
+                onClick={() => void handleRemoveLogo()}
+                className="h-10 inline-flex items-center gap-1.5 px-3.5 text-sm font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Trash2 className="h-4 w-4" />
+                Hapus Logo
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

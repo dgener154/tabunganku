@@ -42,17 +42,44 @@ const PORT = 3000;
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 jam
 const sessions = new Map<string, SessionRecord>();
 const recentIdempotencyKeys = new Map<string, { createdAt: number; transaksiId: string }>();
+const parentLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 
 interface AuthedRequest extends Request {
   authUser?: StoredUser;
   authToken?: string;
 }
 
-function createSession(userId: string): { token: string; expiresAt: number } {
+function normalizePersonName(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function buildVirtualParentUser(siswa: SiswaRecord): StoredUser {
+  const now = nowJakartaISO();
+  return {
+    USER_ID: `WALI-${siswa.SISWA_ID}`,
+    USERNAME: `nis-${siswa.NIS.trim()}`,
+    PASSWORD_HASH: '',
+    SALT: '',
+    NAMA_LENGKAP: `Wali Murid · ${siswa.NAMA_SISWA}`,
+    ROLE: 'ORANG_TUA',
+    STATUS: 'AKTIF',
+    EMAIL: '',
+    TERAKHIR_LOGIN: now,
+    CREATED_AT: siswa.CREATED_AT,
+    UPDATED_AT: now,
+    MUST_CHANGE_PASSWORD: false,
+    linkedStudentIds: [siswa.SISWA_ID],
+  };
+}
+
+function createSession(userId: string, parentStudentId?: string): { token: string; expiresAt: number } {
   const token = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
   const expiresAt = now + SESSION_TTL_MS;
-  sessions.set(token, { token, userId, createdAt: now, expiresAt });
+  sessions.set(token, { token, userId, createdAt: now, expiresAt, parentStudentId });
   return { token, expiresAt };
 }
 
@@ -66,6 +93,11 @@ function pruneExpiredSessions(): void {
   for (const [key, rec] of recentIdempotencyKeys.entries()) {
     if (now - rec.createdAt > 10 * 60 * 1000) {
       recentIdempotencyKeys.delete(key);
+    }
+  }
+  for (const [ip, rec] of parentLoginAttempts.entries()) {
+    if (rec.resetAt <= now) {
+      parentLoginAttempts.delete(ip);
     }
   }
 }
@@ -90,6 +122,18 @@ function requireAuth(allowPasswordChangePending = false) {
       return;
     }
     const db = loadDatabase();
+    if (session.parentStudentId) {
+      const siswa = db.SISWA.find((s) => s.SISWA_ID === session.parentStudentId && s.STATUS === 'AKTIF');
+      if (!siswa) {
+        sessions.delete(token);
+        res.status(401).json({ error: 'Data siswa tidak aktif atau tidak ditemukan.' });
+        return;
+      }
+      req.authUser = buildVirtualParentUser(siswa);
+      req.authToken = token;
+      next();
+      return;
+    }
     const user = db.USERS.find((u) => u.USER_ID === session.userId);
     if (!user || user.STATUS !== 'AKTIF') {
       sessions.delete(token);
@@ -139,12 +183,16 @@ function enrichWithdrawal(db: DatabaseSchema, w: PengajuanPenarikanRecord): Peng
   const requesterParent = db.ORANG_TUA.find((o) => o.ORANG_TUA_ID === w.ORANG_TUA_ID);
   const saldo = computeStudentBalance(db, w.SISWA_ID);
 
+  const fallbackRequester = w.ORANG_TUA_ID.startsWith('WALI-')
+    ? `Wali Murid (${siswa?.NAMA_SISWA || 'Siswa'})`
+    : 'Pemohon';
+
   return {
     ...w,
     NAMA_SISWA: siswa?.NAMA_SISWA || 'Siswa Tidak Dikenal',
     KELAS_ID: siswa?.KELAS_ID || '',
     NAMA_KELAS: kelas?.NAMA_KELAS || '-',
-    PEMOHON_NAMA: requesterParent?.NAMA_ORANG_TUA || requesterUser?.NAMA_LENGKAP || w.PEMOHON_NAMA || 'Pemohon',
+    PEMOHON_NAMA: requesterParent?.NAMA_ORANG_TUA || requesterUser?.NAMA_LENGKAP || w.PEMOHON_NAMA || fallbackRequester,
     DIPROSES_OLEH_NAMA: admin?.NAMA_LENGKAP || '-',
     saldoSiswaSaatIni: saldo.saldoAkhir,
   };
@@ -346,6 +394,7 @@ async function startServer() {
       schoolName: db.PENGATURAN.NAMA_SEKOLAH || 'MI Muslimat NU',
       schoolAddress: db.PENGATURAN.ALAMAT_SEKOLAH || '',
       academicYear: db.PENGATURAN.TAHUN_PELAJARAN || '2026/2027',
+      schoolLogo: db.PENGATURAN.LOGO_SEKOLAH || '',
     });
   });
 
@@ -507,6 +556,91 @@ async function startServer() {
       res.status(result.status).json(result.body);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memproses login.' });
+    }
+  });
+
+  app.post('/api/auth/parent-login', async (req, res) => {
+    try {
+      pruneExpiredSessions();
+      const clientKey = req.ip || 'unknown';
+      const nowMs = Date.now();
+      const attempt = parentLoginAttempts.get(clientKey);
+      if (attempt && attempt.count >= 10 && attempt.resetAt > nowMs) {
+        res.status(429).json({
+          error: 'Terlalu banyak percobaan gagal. Silakan tunggu beberapa menit lalu coba lagi.',
+        });
+        return;
+      }
+
+      const nis = String(req.body?.nis || '').trim();
+      const namaSiswa = String(req.body?.namaSiswa || '').trim();
+      if (!nis || !namaSiswa) {
+        res.status(400).json({ error: 'NIS dan Nama Lengkap Siswa wajib diisi.' });
+        return;
+      }
+
+      const result = await withDbLock((db) => {
+        const normalizedNis = nis.toLowerCase();
+        const normalizedNama = normalizePersonName(namaSiswa);
+
+        const matchedStudent = db.SISWA.find(
+          (s) =>
+            s.STATUS === 'AKTIF' &&
+            s.NIS.trim() !== '' &&
+            s.NIS.trim().toLowerCase() === normalizedNis &&
+            normalizePersonName(s.NAMA_SISWA) === normalizedNama
+        );
+
+        if (!matchedStudent) {
+          const prevCount = attempt && attempt.resetAt > nowMs ? attempt.count : 0;
+          parentLoginAttempts.set(clientKey, {
+            count: prevCount + 1,
+            resetAt: nowMs + 5 * 60 * 1000,
+          });
+          appendAuditLog(
+            db,
+            { userId: 'ANON', username: `nis:${nis.slice(0, 24)}` },
+            'LOGIN_WALI_GAGAL',
+            'AUTH',
+            'PARENT_NIS',
+            'Percobaan masuk wali murid dengan NIS dan nama siswa tidak cocok.'
+          );
+          saveDatabase(db);
+          return {
+            status: 401,
+            body: {
+              error: 'NIS atau nama lengkap siswa tidak sesuai. Pastikan NIS sudah terdaftar aktif di data siswa.',
+            },
+          };
+        }
+
+        parentLoginAttempts.delete(clientKey);
+        const virtualUser = buildVirtualParentUser(matchedStudent);
+        const session = createSession(virtualUser.USER_ID, matchedStudent.SISWA_ID);
+
+        appendAuditLog(
+          db,
+          { userId: virtualUser.USER_ID, username: virtualUser.USERNAME },
+          'LOGIN_WALI_BERHASIL',
+          'AUTH',
+          matchedStudent.SISWA_ID,
+          `Wali murid masuk menggunakan NIS ${matchedStudent.NIS} (${matchedStudent.NAMA_SISWA}).`
+        );
+        saveDatabase(db);
+
+        return {
+          status: 200,
+          body: {
+            token: session.token,
+            expiresAt: session.expiresAt,
+            user: sanitizeUser(virtualUser, db),
+          },
+        };
+      });
+
+      res.status(result.status).json(result.body);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memproses akses wali murid.' });
     }
   });
 
@@ -1761,7 +1895,22 @@ async function startServer() {
       'JAM_SESI_PAGI',
       'JAM_SESI_SIANG',
       'GAS_WEBAPP_URL',
+      'LOGO_SEKOLAH',
     ];
+    const safeLogoPattern = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+    if (req.body?.LOGO_SEKOLAH !== undefined) {
+      const logoVal = String(req.body.LOGO_SEKOLAH).trim();
+      if (logoVal !== '') {
+        if (logoVal.length > 750_000) {
+          res.status(400).json({ error: 'Ukuran logo terlalu besar. Gunakan gambar maksimal 500 KB.' });
+          return;
+        }
+        if (!safeLogoPattern.test(logoVal)) {
+          res.status(400).json({ error: 'Format logo harus berupa gambar PNG, JPG, atau WebP.' });
+          return;
+        }
+      }
+    }
     const result = await withDbLock((db) => {
       for (const key of allowedKeys) {
         if (req.body?.[key] !== undefined) {
@@ -1774,7 +1923,7 @@ async function startServer() {
         'UBAH_PENGATURAN',
         'PENGATURAN',
         'SCHOOL_CONFIG',
-        'Memperbarui pengaturan identitas dan konfigurasi SITAB.'
+        'Memperbarui pengaturan identitas, logo lembaga, dan konfigurasi SITAB.'
       );
       saveDatabase(db);
       return { status: 200, body: { settings: db.PENGATURAN } };

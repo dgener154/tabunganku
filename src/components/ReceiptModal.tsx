@@ -19,13 +19,26 @@ export function ReceiptModal({ transaction, balance, settings, onClose }: Receip
 
   const handleDownloadPdf = () => {
     const doc = new jsPDF({ unit: 'mm', format: 'a5' });
+    const hasLogo =
+      settings?.LOGO_SEKOLAH &&
+      /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(settings.LOGO_SEKOLAH);
+    let textLeft = 14;
+    if (hasLogo && settings?.LOGO_SEKOLAH) {
+      try {
+        const format = settings.LOGO_SEKOLAH.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+        doc.addImage(settings.LOGO_SEKOLAH, format, 14, 12, 16, 16);
+        textLeft = 34;
+      } catch {
+        textLeft = 14;
+      }
+    }
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.text(schoolName, 14, 18);
+    doc.text(schoolName, textLeft, 18);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.text('SITAB – Bukti Transaksi Tabungan Siswa', 14, 24);
-    if (schoolAddress) doc.text(schoolAddress, 14, 29);
+    doc.text('SITAB – Bukti Transaksi Tabungan Siswa', textLeft, 24);
+    if (schoolAddress) doc.text(schoolAddress, textLeft, 29);
 
     doc.setDrawColor(200);
     doc.line(14, 33, 134, 33);
@@ -85,7 +98,7 @@ export function ReceiptModal({ transaction, balance, settings, onClose }: Receip
 
         <div className="p-6 space-y-5">
           <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200">
-            <SitabLogo size="sm" variant="dark" subtitle={schoolName} />
+            <SitabLogo size="sm" variant="dark" subtitle={schoolName} logoUrl={settings?.LOGO_SEKOLAH} />
             <div className="text-right text-xs text-slate-500">
               <div className="font-mono font-semibold text-slate-900">{transaction.TRANSAKSI_ID}</div>
               <div>{formatDateTimeJakarta(transaction.TIMESTAMP)} WIB</div>

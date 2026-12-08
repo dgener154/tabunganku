@@ -550,11 +550,14 @@ export function StudentsPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">NIS (Opsional)</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    NIS (Untuk Akses Wali Murid)
+                  </label>
                   <input
                     type="text"
                     value={formState.NIS}
                     onChange={(e) => setFormState({ ...formState, NIS: e.target.value })}
+                    placeholder="Contoh: 2026001"
                     className="w-full h-10 px-3 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>

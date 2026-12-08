@@ -129,6 +129,7 @@ export interface PengaturanMap {
   JAM_SESI_PAGI: string;
   JAM_SESI_SIANG: string;
   GAS_WEBAPP_URL: string;
+  LOGO_SEKOLAH: string;
   [key: string]: string;
 }
 
