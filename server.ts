@@ -3,7 +3,6 @@ import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import {
   appendAuditLog,
   computeStudentBalance,
@@ -38,7 +37,7 @@ import type {
 
 dotenv.config();
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 jam
 const sessions = new Map<string, SessionRecord>();
 const recentIdempotencyKeys = new Map<string, { createdAt: number; transaksiId: string }>();
@@ -2036,6 +2035,7 @@ async function startServer() {
   // =========================================================================
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

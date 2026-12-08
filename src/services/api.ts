@@ -67,12 +67,25 @@ async function request<T>(path: string, options: RequestInit = {}, retryCount = 
   }
 
   if (!response.ok) {
+    const method = (options.method || 'GET').toUpperCase();
+    if (
+      method === 'GET' &&
+      retryCount < 1 &&
+      (response.status === 502 || response.status === 503 || response.status === 504)
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      return request<T>(path, options, retryCount + 1);
+    }
     if (response.status === 401 && unauthorizedHandler) {
       unauthorizedHandler();
     }
-    const errMsg =
+    let errMsg =
       (data && typeof data.error === 'string' && data.error) ||
       `Permintaan gagal dengan kode ${response.status}.`;
+    if (!data && response.status === 404) {
+      errMsg =
+        'Layanan server API tidak merespons (404). Muat ulang halaman atau pastikan server backend SITAB sedang aktif.';
+    }
     const errCode = data && typeof data.code === 'string' ? data.code : undefined;
     throw new ApiError(errMsg, response.status, errCode);
   }

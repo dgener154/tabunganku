@@ -6,7 +6,9 @@ interface AuthContextValue {
   user: SafeUser | null;
   settings: PengaturanMap | null;
   bootstrapStatus: BootstrapStatusResponse | null;
+  serverError: string | null;
   loading: boolean;
+  retryConnection: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   parentLogin: (nis: string, namaSiswa: string) => Promise<void>;
   bootstrapAdmin: (payload: {
@@ -26,13 +28,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SafeUser | null>(null);
   const [settings, setSettings] = useState<PengaturanMap | null>(null);
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatusResponse | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadBootstrap = useCallback(async () => {
+    setLoading(true);
+    setServerError(null);
     try {
       const status = await api.getBootstrapStatus();
       setBootstrapStatus(status);
-    } catch {
+    } catch (err) {
+      setServerError(
+        err instanceof Error
+          ? err.message
+          : 'Tidak dapat terhubung ke server SITAB. Silakan muat ulang halaman.'
+      );
       setBootstrapStatus({
         needsSetup: false,
         schoolName: 'MI Muslimat NU',
@@ -136,7 +146,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         settings,
         bootstrapStatus,
+        serverError,
         loading,
+        retryConnection: loadBootstrap,
         login,
         parentLogin,
         bootstrapAdmin,

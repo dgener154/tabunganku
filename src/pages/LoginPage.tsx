@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, GraduationCap, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, GraduationCap, KeyRound, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 import { SitabLogo } from '../components/SitabLogo';
 import { useAuth } from '../hooks/useAuth';
 
 export function LoginPage() {
-  const { user, bootstrapStatus, login, parentLogin, bootstrapAdmin, changePassword, logout } = useAuth();
+  const { user, bootstrapStatus, serverError, retryConnection, login, parentLogin, bootstrapAdmin, changePassword, logout } = useAuth();
 
   // Login form state
   const [loginMode, setLoginMode] = useState<'staff' | 'parent'>('staff');
@@ -444,6 +444,26 @@ export function LoginPage() {
                   Wali Murid (NIS)
                 </button>
               </div>
+
+              {serverError && (
+                <div
+                  role="alert"
+                  className="p-3.5 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg space-y-2.5"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                    <span>{serverError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void retryConnection()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-white border border-amber-300 hover:bg-amber-100 rounded-md transition-colors whitespace-nowrap"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Coba Hubungkan Ulang
+                  </button>
+                </div>
+              )}
 
               {error && (
                 <div
