@@ -120,6 +120,19 @@ export interface PengajuanPenarikanRecord {
   saldoSiswaSaatIni?: number;
 }
 
+export interface UserInviteRecord {
+  INVITE_ID: string;
+  EMAIL: string;
+  USERNAME: string;
+  NAMA_LENGKAP: string;
+  ROLE: Role;
+  STATUS: AccountStatus;
+  assignedClassIds?: string[];
+  linkedStudentIds?: string[];
+  CREATED_AT: string;
+  UPDATED_AT: string;
+}
+
 export interface PengaturanMap {
   NAMA_SEKOLAH: string;
   ALAMAT_SEKOLAH: string;
@@ -129,8 +142,10 @@ export interface PengaturanMap {
   JAM_SESI_PAGI: string;
   JAM_SESI_SIANG: string;
   GAS_WEBAPP_URL: string;
+  GAS_SYNC_TOKEN?: string;
+  LAST_GAS_SYNC_AT?: string;
   LOGO_SEKOLAH: string;
-  [key: string]: string;
+  [key: string]: string | undefined;
 }
 
 export interface AuditLogRecord {

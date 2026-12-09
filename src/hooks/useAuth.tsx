@@ -1,23 +1,21 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, onApiUnauthorized, setApiToken, type BootstrapStatusResponse } from '../services/api';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User as FirebaseUser } from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
+import { api, setCurrentUserCache, type BootstrapStatusResponse } from '../services/api';
+import { formatFriendlyFirebaseError } from '../services/firestoreErrors';
 import type { PengaturanMap, SafeUser } from '../types';
 
 interface AuthContextValue {
   user: SafeUser | null;
+  firebaseUser: FirebaseUser | null;
+  needsParentClaim: boolean;
   settings: PengaturanMap | null;
   bootstrapStatus: BootstrapStatusResponse | null;
   serverError: string | null;
   loading: boolean;
   retryConnection: () => Promise<void>;
-  login: (username: string, password: string) => Promise<void>;
-  parentLogin: (nis: string, namaSiswa: string) => Promise<void>;
-  bootstrapAdmin: (payload: {
-    username: string;
-    namaLengkap: string;
-    email?: string;
-    password: string;
-  }) => Promise<void>;
-  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  claimParentByNis: (nis: string, namaSiswa: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshSettings: () => Promise<void>;
 }
@@ -26,117 +24,153 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SafeUser | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [needsParentClaim, setNeedsParentClaim] = useState(false);
   const [settings, setSettings] = useState<PengaturanMap | null>(null);
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatusResponse | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadBootstrap = useCallback(async () => {
-    setLoading(true);
-    setServerError(null);
+  // Prevents onAuthStateChanged from racing with an active NIS claim flow
+  const claimInFlightRef = useRef(false);
+
+  const loadBranding = useCallback(async () => {
     try {
       const status = await api.getBootstrapStatus();
       setBootstrapStatus(status);
-    } catch (err) {
-      setServerError(
-        err instanceof Error
-          ? err.message
-          : 'Tidak dapat terhubung ke server SITAB. Silakan muat ulang halaman.'
-      );
+    } catch {
       setBootstrapStatus({
         needsSetup: false,
         schoolName: 'MI Muslimat NU',
         schoolAddress: '',
         academicYear: '2026/2027',
+        schoolLogo: '',
       });
+    }
+  }, []);
+
+  const syncFirebaseUser = useCallback(async (fbUser: FirebaseUser | null) => {
+    setFirebaseUser(fbUser);
+    if (!fbUser) {
+      setCurrentUserCache(null);
+      setUser(null);
+      setSettings(null);
+      setNeedsParentClaim(false);
+      setLoading(false);
+      return;
+    }
+
+    if (claimInFlightRef.current) {
+      return;
+    }
+
+    setServerError(null);
+    try {
+      const resolved = await api.resolveSignedInProfile(fbUser);
+      setUser(resolved.user);
+      setSettings(resolved.settings);
+      setNeedsParentClaim(resolved.needsParentClaim);
+      if (resolved.settings) {
+        setBootstrapStatus((prev) => ({
+          needsSetup: false,
+          schoolName: resolved.settings?.NAMA_SEKOLAH || prev?.schoolName || 'MI Muslimat NU',
+          schoolAddress: resolved.settings?.ALAMAT_SEKOLAH || prev?.schoolAddress || '',
+          academicYear: resolved.settings?.TAHUN_PELAJARAN || prev?.academicYear || '2026/2027',
+          schoolLogo: resolved.settings?.LOGO_SEKOLAH || '',
+        }));
+      }
+    } catch (err) {
+      setCurrentUserCache(null);
+      setUser(null);
+      setSettings(null);
+      setNeedsParentClaim(false);
+      setServerError(formatFriendlyFirebaseError(err, 'Gagal memuat profil akun SITAB Anda.'));
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    onApiUnauthorized(() => {
-      setApiToken(null);
-      setUser(null);
+    void loadBranding();
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      void syncFirebaseUser(fbUser);
     });
-    void loadBootstrap();
-  }, [loadBootstrap]);
+    return () => unsub();
+  }, [loadBranding, syncFirebaseUser]);
+
+  const retryConnection = useCallback(async () => {
+    setLoading(true);
+    setServerError(null);
+    await loadBranding();
+    await syncFirebaseUser(auth.currentUser);
+  }, [loadBranding, syncFirebaseUser]);
 
   const refreshSettings = useCallback(async () => {
     try {
       const res = await api.getSettings();
       setSettings(res.settings);
-      setBootstrapStatus((prev) =>
-        prev
-          ? {
-              ...prev,
-              schoolName: res.settings.NAMA_SEKOLAH || prev.schoolName,
-              schoolAddress: res.settings.ALAMAT_SEKOLAH || prev.schoolAddress,
-              academicYear: res.settings.TAHUN_PELAJARAN || prev.academicYear,
-              schoolLogo: res.settings.LOGO_SEKOLAH || '',
-            }
-          : prev
-      );
+      setBootstrapStatus((prev) => ({
+        needsSetup: false,
+        schoolName: res.settings.NAMA_SEKOLAH || prev?.schoolName || 'MI Muslimat NU',
+        schoolAddress: res.settings.ALAMAT_SEKOLAH || prev?.schoolAddress || '',
+        academicYear: res.settings.TAHUN_PELAJARAN || prev?.academicYear || '2026/2027',
+        schoolLogo: res.settings.LOGO_SEKOLAH || '',
+      }));
     } catch {
       // Ignore if not signed in
     }
   }, []);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const res = await api.login(username, password);
-    if (!res?.token || !res?.user) {
-      throw new Error('Respons server tidak valid saat login. Silakan coba lagi.');
+  const signInWithGoogle = useCallback(async () => {
+    setServerError(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      await syncFirebaseUser(cred.user);
+    } catch (err) {
+      throw new Error(formatFriendlyFirebaseError(err, 'Gagal masuk dengan akun Google.'));
     }
-    setApiToken(res.token);
-    setUser(res.user);
-    if (!res.user.MUST_CHANGE_PASSWORD) {
-      const me = await api.me();
-      setSettings(me.settings);
-    }
-  }, []);
+  }, [syncFirebaseUser]);
 
-  const parentLogin = useCallback(async (nis: string, namaSiswa: string) => {
-    const res = await api.parentLogin(nis, namaSiswa);
-    if (!res?.token || !res?.user) {
-      throw new Error('Respons server tidak valid saat masuk sebagai wali murid. Silakan coba lagi.');
-    }
-    setApiToken(res.token);
-    setUser(res.user);
-    const me = await api.me();
-    setSettings(me.settings);
-  }, []);
-
-  const bootstrapAdmin = useCallback(
-    async (payload: { username: string; namaLengkap: string; email?: string; password: string }) => {
-      const res = await api.bootstrapAdmin(payload);
-      if (!res?.token || !res?.user) {
-        throw new Error('Respons server tidak valid saat aktivasi admin. Silakan coba lagi.');
+  const claimParentByNis = useCallback(async (nis: string, namaSiswa: string) => {
+    setServerError(null);
+    claimInFlightRef.current = true;
+    try {
+      let fbUser = auth.currentUser;
+      if (!fbUser) {
+        const cred = await signInWithPopup(auth, googleProvider);
+        fbUser = cred.user;
+        setFirebaseUser(fbUser);
       }
-      setApiToken(res.token);
+      const res = await api.claimParentStudentByNis(fbUser, nis, namaSiswa);
       setUser(res.user);
-      setBootstrapStatus((prev) => (prev ? { ...prev, needsSetup: false } : prev));
-      const me = await api.me();
-      setSettings(me.settings);
-    },
-    []
-  );
-
-  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
-    const res = await api.changePassword(currentPassword, newPassword);
-    setUser(res.user);
-    const me = await api.me();
-    setSettings(me.settings);
+      setSettings(res.settings);
+      setNeedsParentClaim(false);
+      setBootstrapStatus((prev) => ({
+        needsSetup: false,
+        schoolName: res.settings.NAMA_SEKOLAH || prev?.schoolName || 'MI Muslimat NU',
+        schoolAddress: res.settings.ALAMAT_SEKOLAH || prev?.schoolAddress || '',
+        academicYear: res.settings.TAHUN_PELAJARAN || prev?.academicYear || '2026/2027',
+        schoolLogo: res.settings.LOGO_SEKOLAH || '',
+      }));
+    } catch (err) {
+      throw new Error(
+        formatFriendlyFirebaseError(err, 'NIS atau Nama Lengkap Siswa tidak cocok dengan data sekolah.')
+      );
+    } finally {
+      claimInFlightRef.current = false;
+    }
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await api.logout();
-    } catch {
-      // Session already expired
+      await signOut(auth);
     } finally {
-      setApiToken(null);
+      setCurrentUserCache(null);
+      setFirebaseUser(null);
       setUser(null);
       setSettings(null);
+      setNeedsParentClaim(false);
+      setServerError(null);
     }
   }, []);
 
@@ -144,15 +178,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        firebaseUser,
+        needsParentClaim,
         settings,
         bootstrapStatus,
         serverError,
         loading,
-        retryConnection: loadBootstrap,
-        login,
-        parentLogin,
-        bootstrapAdmin,
-        changePassword,
+        retryConnection,
+        signInWithGoogle,
+        claimParentByNis,
         logout,
         refreshSettings,
       }}

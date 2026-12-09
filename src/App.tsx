@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { SitabLogo } from './components/SitabLogo';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { DashboardLayout } from './layouts/DashboardLayout';
@@ -27,19 +28,19 @@ const PAGE_ROLES: Record<ActivePage, Role[]> = {
 };
 
 function SitabAppShell() {
-  const { user, loading } = useAuth();
+  const { user, loading, bootstrapStatus } = useAuth();
   const [activePage, setActivePage] = useState<ActivePage>('dashboard');
 
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] gap-4">
-        <SitabLogo size="lg" variant="dark" />
+        <SitabLogo size="lg" variant="dark" logoUrl={bootstrapStatus?.schoolLogo} />
         <p className="text-sm text-slate-500">Memuat sistem SITAB...</p>
       </div>
     );
   }
 
-  if (!user || user.MUST_CHANGE_PASSWORD) {
+  if (!user) {
     return <LoginPage />;
   }
 
@@ -64,8 +65,10 @@ function SitabAppShell() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <SitabAppShell />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <SitabAppShell />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "PublicBranding": {
+      "title": "PublicBranding",
+      "description": "Public school identity and logo shown on the login page before authentication.",
+      "type": "object",
+      "properties": {
+        "NAMA_SEKOLAH": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ALAMAT_SEKOLAH": { "type": "string", "maxLength": 240 },
+        "TAHUN_PELAJARAN": { "type": "string", "maxLength": 32 },
+        "LOGO_SEKOLAH": { "type": "string", "maxLength": 300000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["NAMA_SEKOLAH", "TAHUN_PELAJARAN"]
+    },
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Full institutional settings and Google Apps Script sync configuration.",
+      "type": "object",
+      "properties": {
+        "NAMA_SEKOLAH": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ALAMAT_SEKOLAH": { "type": "string", "maxLength": 240 },
+        "KEPALA_SEKOLAH": { "type": "string", "maxLength": 120 },
+        "TAHUN_PELAJARAN": { "type": "string", "maxLength": 32 },
+        "NOMINAL_TABUNGAN_WAJIB": { "type": "string", "maxLength": 20 },
+        "JAM_SESI_PAGI": { "type": "string", "maxLength": 60 },
+        "JAM_SESI_SIANG": { "type": "string", "maxLength": 60 },
+        "GAS_WEBAPP_URL": { "type": "string", "maxLength": 500 },
+        "GAS_SYNC_TOKEN": { "type": "string", "maxLength": 128 },
+        "LAST_GAS_SYNC_AT": { "type": "string", "maxLength": 64 },
+        "LOGO_SEKOLAH": { "type": "string", "maxLength": 300000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["NAMA_SEKOLAH", "TAHUN_PELAJARAN", "NOMINAL_TABUNGAN_WAJIB"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account with role-based permissions and student/class scoping.",
+      "type": "object",
+      "properties": {
+        "USER_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "USERNAME": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "NAMA_LENGKAP": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ROLE": { "type": "string", "enum": ["ADMIN", "PETUGAS", "GURU", "ORANG_TUA"] },
+        "STATUS": { "type": "string", "enum": ["AKTIF", "NONAKTIF"] },
+        "EMAIL": { "type": "string", "format": "email", "maxLength": 160 },
+        "TERAKHIR_LOGIN": { "type": "string", "maxLength": 64 },
+        "CREATED_AT": { "type": "string", "maxLength": 64 },
+        "UPDATED_AT": { "type": "string", "maxLength": 64 },
+        "MUST_CHANGE_PASSWORD": { "type": "boolean" },
+        "assignedClassIds": { "type": "array" },
+        "linkedStudentIds": { "type": "array" },
+        "claimKey": { "type": "string", "maxLength": 128 },
+        "inviteKey": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["USER_ID", "USERNAME", "NAMA_LENGKAP", "ROLE", "STATUS", "EMAIL", "CREATED_AT", "UPDATED_AT", "MUST_CHANGE_PASSWORD"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Admin pre-assigned role invitation keyed by SHA-256 hex of lowercase Google email.",
+      "type": "object",
+      "properties": {
+        "INVITE_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "EMAIL": { "type": "string", "format": "email", "maxLength": 160 },
+        "USERNAME": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "NAMA_LENGKAP": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ROLE": { "type": "string", "enum": ["ADMIN", "PETUGAS", "GURU", "ORANG_TUA"] },
+        "STATUS": { "type": "string", "enum": ["AKTIF", "NONAKTIF"] },
+        "assignedClassIds": { "type": "array" },
+        "linkedStudentIds": { "type": "array" },
+        "CREATED_AT": { "type": "string", "maxLength": 64 },
+        "UPDATED_AT": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["INVITE_ID", "EMAIL", "USERNAME", "NAMA_LENGKAP", "ROLE", "STATUS", "CREATED_AT", "UPDATED_AT"]
+    },
+    "ParentLink": {
+      "title": "ParentLink",
+      "description": "Zero-trust hash lookup enabling parents to link a student using exact NIS and Nama Lengkap Siswa without exposing the student directory.",
+      "type": "object",
+      "properties": {
+        "claimKey": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "siswaId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "kelasId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "namaSiswa": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nis": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["AKTIF", "NONAKTIF"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["claimKey", "siswaId", "kelasId", "namaSiswa", "nis", "status", "updatedAt"]
+    },
+    "Kelas": {
+      "title": "Kelas",
+      "description": "School class record (1A through 6B) and homeroom teacher assignment.",
+      "type": "object",
+      "properties": {
+        "KELAS_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "NAMA_KELAS": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "TINGKAT": { "type": "number" },
+        "WALI_KELAS_ID": { "type": "string", "maxLength": 128 },
+        "WALI_KELAS_NAMA": { "type": "string", "maxLength": 120 },
+        "STATUS": { "type": "string", "enum": ["AKTIF", "NONAKTIF"] }
+      },
+      "required": ["KELAS_ID", "NAMA_KELAS", "TINGKAT", "WALI_KELAS_ID", "STATUS"]
+    },
+    "Siswa": {
+      "title": "Siswa",
+      "description": "Student master record including NIS, class assignment, and parent contact info.",
+      "type": "object",
+      "properties": {
+        "SISWA_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "NIS": { "type": "string", "maxLength": 40 },
+        "NISN": { "type": "string", "maxLength": 40 },
+        "NAMA_SISWA": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "KELAS_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "NAMA_AYAH": { "type": "string", "maxLength": 120 },
+        "NAMA_IBU": { "type": "string", "maxLength": 120 },
+        "NO_HP_ORANG_TUA": { "type": "string", "maxLength": 40 },
+        "STATUS": { "type": "string", "enum": ["AKTIF", "NONAKTIF"] },
+        "CREATED_AT": { "type": "string", "maxLength": 64 },
+        "UPDATED_AT": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["SISWA_ID", "NIS", "NISN", "NAMA_SISWA", "KELAS_ID", "NAMA_AYAH", "NAMA_IBU", "NO_HP_ORANG_TUA", "STATUS", "CREATED_AT", "UPDATED_AT"]
+    },
+    "Transaksi": {
+      "title": "Transaksi",
+      "description": "Append-only student savings deposit or approved withdrawal ledger entry.",
+      "type": "object",
+      "properties": {
+        "TRANSAKSI_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "TIMESTAMP": { "type": "string", "maxLength": 64 },
+        "TANGGAL_TRANSAKSI": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "SISWA_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "NAMA_SISWA": { "type": "string", "maxLength": 120 },
+        "KELAS_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "NAMA_KELAS": { "type": "string", "maxLength": 60 },
+        "JENIS_TRANSAKSI": { "type": "string", "enum": ["SETORAN", "PENARIKAN"] },
+        "TABUNGAN_WAJIB": { "type": "number" },
+        "TABUNGAN_REGULER": { "type": "number" },
+        "POTONGAN": { "type": "number" },
+        "JUMLAH_PENARIKAN": { "type": "number" },
+        "TOTAL_KREDIT": { "type": "number" },
+        "TOTAL_DEBIT": { "type": "number" },
+        "SALDO_DAMPAK": { "type": "number" },
+        "KETERANGAN": { "type": "string", "maxLength": 300 },
+        "PENGIMPUT_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "PENGIMPUT_NAMA": { "type": "string", "maxLength": 120 },
+        "SESI": { "type": "string", "enum": ["PAGI", "SIANG"] },
+        "STATUS": { "type": "string", "enum": ["AKTIF", "BATAL"] },
+        "REFERENSI_ID": { "type": "string", "maxLength": 128 },
+        "CREATED_AT": { "type": "string", "maxLength": 64 },
+        "UPDATED_AT": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "TRANSAKSI_ID", "TIMESTAMP", "TANGGAL_TRANSAKSI", "SISWA_ID", "KELAS_ID",
+        "JENIS_TRANSAKSI", "TABUNGAN_WAJIB", "TABUNGAN_REGULER", "POTONGAN",
+        "JUMLAH_PENARIKAN", "TOTAL_KREDIT", "TOTAL_DEBIT", "SALDO_DAMPAK",
+        "KETERANGAN", "PENGIMPUT_ID", "SESI", "STATUS", "REFERENSI_ID",
+        "CREATED_AT", "UPDATED_AT"
+      ]
+    },
+    "PengajuanPenarikan": {
+      "title": "PengajuanPenarikan",
+      "description": "Student savings withdrawal request requiring Admin approval.",
+      "type": "object",
+      "properties": {
+        "PENGAJUAN_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "TANGGAL_PENGAJUAN": { "type": "string", "maxLength": 64 },
+        "SISWA_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "NAMA_SISWA": { "type": "string", "maxLength": 120 },
+        "KELAS_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "NAMA_KELAS": { "type": "string", "maxLength": 60 },
+        "ORANG_TUA_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "PEMOHON_NAMA": { "type": "string", "maxLength": 120 },
+        "JUMLAH_PENARIKAN": { "type": "number" },
+        "ALASAN": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "STATUS": { "type": "string", "enum": ["MENUNGGU", "DISETUJUI", "DITOLAK"] },
+        "CATATAN_ADMIN": { "type": "string", "maxLength": 300 },
+        "DIPROSES_OLEH": { "type": "string", "maxLength": 128 },
+        "DIPROSES_OLEH_NAMA": { "type": "string", "maxLength": 120 },
+        "TANGGAL_KEPUTUSAN": { "type": "string", "maxLength": 64 },
+        "TRANSAKSI_ID": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "PENGAJUAN_ID", "TANGGAL_PENGAJUAN", "SISWA_ID", "KELAS_ID", "ORANG_TUA_ID",
+        "JUMLAH_PENARIKAN", "ALASAN", "STATUS", "CATATAN_ADMIN", "DIPROSES_OLEH",
+        "TANGGAL_KEPUTUSAN", "TRANSAKSI_ID"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable activity audit trail.",
+      "type": "object",
+      "properties": {
+        "LOG_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "TIMESTAMP": { "type": "string", "maxLength": 64 },
+        "USER_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "USERNAME": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "AKTIVITAS": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "MODUL": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "REFERENSI": { "type": "string", "maxLength": 128 },
+        "KETERANGAN": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["LOG_ID", "TIMESTAMP", "USER_ID", "USERNAME", "AKTIVITAS", "MODUL", "REFERENSI", "KETERANGAN"]
+    },
+    "BackupLog": {
+      "title": "BackupLog",
+      "description": "Metadata log of manual backups and Google Spreadsheet archive syncs.",
+      "type": "object",
+      "properties": {
+        "BACKUP_ID": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "CREATED_AT": { "type": "string", "maxLength": 64 },
+        "CREATED_BY": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "TYPE": { "type": "string", "enum": ["MANUAL", "OTOMATIS"] },
+        "TOTAL_SISWA": { "type": "number" },
+        "TOTAL_TRANSAKSI": { "type": "number" },
+        "FILE_SIZE_BYTES": { "type": "number" },
+        "KETERANGAN": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["BACKUP_ID", "CREATED_AT", "CREATED_BY", "TYPE", "TOTAL_SISWA", "TOTAL_TRANSAKSI", "FILE_SIZE_BYTES", "KETERANGAN"]
+    }
+  },
+  "firestore": {
+    "/publicBranding/{brandingId}": {
+      "schema": { "$ref": "#/entities/PublicBranding" },
+      "description": "Non-sensitive school name, academic year, and logo displayed on login screen."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "Institutional settings including Google Apps Script sync URL and default mandatory savings."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user accounts keyed by Firebase Auth UID."
+    },
+    "/userInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvite" },
+      "description": "Admin-created staff and parent role invitations keyed by SHA-256 hex of lowercase email."
+    },
+    "/parentLinks/{claimKey}": {
+      "schema": { "$ref": "#/entities/ParentLink" },
+      "description": "Hash-keyed student link documents for verified NIS + Nama Lengkap Siswa parent claiming."
+    },
+    "/classes/{kelasId}": {
+      "schema": { "$ref": "#/entities/Kelas" },
+      "description": "School classes (1A to 6B) and homeroom teacher links."
+    },
+    "/students/{siswaId}": {
+      "schema": { "$ref": "#/entities/Siswa" },
+      "description": "Student master data scoped by role, assigned class, or linked parent."
+    },
+    "/transactions/{transaksiId}": {
+      "schema": { "$ref": "#/entities/Transaksi" },
+      "description": "Immutable/cancellable financial savings transactions."
+    },
+    "/withdrawals/{pengajuanId}": {
+      "schema": { "$ref": "#/entities/PengajuanPenarikan" },
+      "description": "Withdrawal requests approved or rejected strictly by Admin."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit log of system actions."
+    },
+    "/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupLog" },
+      "description": "Backup metadata and Google Spreadsheet sync history."
+    }
+  }
+}
