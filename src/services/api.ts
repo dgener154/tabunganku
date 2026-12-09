@@ -40,7 +40,33 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, retryCount = 0): Promise<T> {
+let activeApiPrefix: '/sitab-api' | '/api' = '/sitab-api';
+
+function resolveApiPath(path: string, prefix: '/sitab-api' | '/api' = activeApiPrefix): string {
+  if (path.startsWith('/api/')) {
+    return `${prefix}${path.slice('/api'.length)}`;
+  }
+  return path;
+}
+
+function extractErrorMessage(data: Record<string, unknown> | null): string | null {
+  if (!data) return null;
+  if (typeof data.error === 'string' && data.error.trim()) return data.error;
+  if (data.error && typeof data.error === 'object' && !Array.isArray(data.error)) {
+    const nested = data.error as Record<string, unknown>;
+    if (typeof nested.message === 'string' && nested.message.trim()) return nested.message;
+  }
+  if (typeof data.message === 'string' && data.message.trim()) return data.message;
+  if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
+  return null;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  retryCount = 0,
+  triedFallbackPrefix = false
+): Promise<T> {
   const headers = new Headers(options.headers || {});
   headers.set('Accept', 'application/json');
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
@@ -50,17 +76,29 @@ async function request<T>(path: string, options: RequestInit = {}, retryCount = 
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
-  const response = await fetch(path, {
+  const targetUrl = resolveApiPath(path);
+  const response = await fetch(targetUrl, {
     credentials: 'include',
     ...options,
     headers,
   });
 
+  const isSitabServer = response.headers.get('X-Sitab-Api') === '1';
+
+  // If primary prefix returned a non-SITAB 404 (e.g. proxy rule or older server), automatically try alternate prefix
+  if (response.status === 404 && !isSitabServer && !triedFallbackPrefix && path.startsWith('/api/')) {
+    activeApiPrefix = activeApiPrefix === '/sitab-api' ? '/api' : '/sitab-api';
+    return request<T>(path, options, retryCount, true);
+  }
+
   const rawText = await response.text();
   let data: Record<string, unknown> | null = null;
   if (rawText) {
     try {
-      data = JSON.parse(rawText) as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(rawText);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        data = parsed as Record<string, unknown>;
+      }
     } catch {
       data = null;
     }
@@ -74,17 +112,17 @@ async function request<T>(path: string, options: RequestInit = {}, retryCount = 
       (response.status === 502 || response.status === 503 || response.status === 504)
     ) {
       await new Promise((resolve) => setTimeout(resolve, 900));
-      return request<T>(path, options, retryCount + 1);
+      return request<T>(path, options, retryCount + 1, triedFallbackPrefix);
     }
     if (response.status === 401 && unauthorizedHandler) {
       unauthorizedHandler();
     }
-    let errMsg =
-      (data && typeof data.error === 'string' && data.error) ||
-      `Permintaan gagal dengan kode ${response.status}.`;
-    if (!data && response.status === 404) {
-      errMsg =
-        'Layanan server API tidak merespons (404). Muat ulang halaman atau pastikan server backend SITAB sedang aktif.';
+    const extracted = extractErrorMessage(data);
+    let errMsg = extracted || `Permintaan gagal dengan kode ${response.status}.`;
+    if (response.status === 404 && !isSitabServer) {
+      errMsg = extracted
+        ? `Server backend SITAB tidak ditemukan (404: ${extracted}). Muat ulang halaman atau buka tautan pratinjau aplikasi.`
+        : 'Server backend SITAB tidak merespons (404). Muat ulang halaman atau pastikan aplikasi dijalankan melalui server penuh.';
     }
     const errCode = data && typeof data.code === 'string' ? data.code : undefined;
     throw new ApiError(errMsg, response.status, errCode);
@@ -93,7 +131,7 @@ async function request<T>(path: string, options: RequestInit = {}, retryCount = 
   if (data === null) {
     if (retryCount < 1) {
       await new Promise((resolve) => setTimeout(resolve, 900));
-      return request<T>(path, options, retryCount + 1);
+      return request<T>(path, options, retryCount + 1, triedFallbackPrefix);
     }
     throw new ApiError(
       'Server sedang memuat ulang atau sesi pratinjau perlu disegarkan. Silakan muat ulang halaman lalu coba kembali.',
@@ -440,7 +478,10 @@ export const api = {
     if (inMemoryToken) {
       headers.set('Authorization', `Bearer ${inMemoryToken}`);
     }
-    const res = await fetch(`/api/backups/${encodeURIComponent(backupId)}/download`, { headers });
+    const res = await fetch(resolveApiPath(`/api/backups/${encodeURIComponent(backupId)}/download`), {
+      credentials: 'include',
+      headers,
+    });
     if (!res.ok) {
       throw new ApiError('Gagal mengunduh file backup.', res.status);
     }
