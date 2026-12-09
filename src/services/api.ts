@@ -40,9 +40,9 @@ export class ApiError extends Error {
   }
 }
 
-let activeApiPrefix: '/sitab-api' | '/api' = '/sitab-api';
+let activeApiPrefix: '/api' | '/sitab-api' = '/api';
 
-function resolveApiPath(path: string, prefix: '/sitab-api' | '/api' = activeApiPrefix): string {
+function resolveApiPath(path: string, prefix: '/api' | '/sitab-api' = activeApiPrefix): string {
   if (path.startsWith('/api/')) {
     return `${prefix}${path.slice('/api'.length)}`;
   }

@@ -11,6 +11,7 @@ import {
   generateId,
   getAccessibleClassIds,
   getAccessibleStudentIds,
+  getOrCreateSessionSecret,
   hashPassword,
   isValidRole,
   isValidStatus,
@@ -43,12 +44,21 @@ const PORT = process.env.NGINX_PORT
   : Number(process.env.PORT) || 3000;
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 jam
 const sessions = new Map<string, SessionRecord>();
+const revokedTokenIds = new Map<string, number>();
 const recentIdempotencyKeys = new Map<string, { createdAt: number; transaksiId: string }>();
 const parentLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+interface SignedTokenPayload {
+  sid: string;
+  uid: string;
+  pid?: string;
+  exp: number;
+}
 
 interface AuthedRequest extends Request {
   authUser?: StoredUser;
   authToken?: string;
+  authSessionId?: string;
 }
 
 function normalizePersonName(raw: string): string {
@@ -77,12 +87,74 @@ function buildVirtualParentUser(siswa: SiswaRecord): StoredUser {
   };
 }
 
+function signSessionPayload(payload: SignedTokenPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getOrCreateSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySignedToken(token: string): SignedTokenPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, suppliedSig] = parts;
+  if (!encoded || !suppliedSig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getOrCreateSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  const suppliedBuf = Buffer.from(suppliedSig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (suppliedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(suppliedBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Partial<SignedTokenPayload>;
+    if (
+      !parsed ||
+      typeof parsed.sid !== 'string' ||
+      typeof parsed.uid !== 'string' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.exp <= Date.now()) return null;
+    if (revokedTokenIds.has(parsed.sid)) return null;
+    return {
+      sid: parsed.sid,
+      uid: parsed.uid,
+      pid: typeof parsed.pid === 'string' && parsed.pid ? parsed.pid : undefined,
+      exp: parsed.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function createSession(userId: string, parentStudentId?: string): { token: string; expiresAt: number } {
-  const token = crypto.randomBytes(32).toString('hex');
+  const sid = crypto.randomBytes(16).toString('hex');
   const now = Date.now();
   const expiresAt = now + SESSION_TTL_MS;
+  const payload: SignedTokenPayload = {
+    sid,
+    uid: userId,
+    ...(parentStudentId ? { pid: parentStudentId } : {}),
+    exp: expiresAt,
+  };
+  const token = signSessionPayload(payload);
   sessions.set(token, { token, userId, createdAt: now, expiresAt, parentStudentId });
   return { token, expiresAt };
+}
+
+function revokeSession(token?: string, sessionId?: string): void {
+  if (token) {
+    sessions.delete(token);
+  }
+  if (sessionId) {
+    revokedTokenIds.set(sessionId, Date.now() + SESSION_TTL_MS);
+  }
 }
 
 function pruneExpiredSessions(): void {
@@ -90,6 +162,11 @@ function pruneExpiredSessions(): void {
   for (const [token, rec] of sessions.entries()) {
     if (rec.expiresAt <= now) {
       sessions.delete(token);
+    }
+  }
+  for (const [sid, exp] of revokedTokenIds.entries()) {
+    if (exp <= now) {
+      revokedTokenIds.delete(sid);
     }
   }
   for (const [key, rec] of recentIdempotencyKeys.entries()) {
@@ -117,28 +194,47 @@ function requireAuth(allowPasswordChangePending = false) {
       res.status(401).json({ error: 'Sesi tidak ditemukan. Silakan login terlebih dahulu.' });
       return;
     }
-    const session = sessions.get(token);
-    if (!session || session.expiresAt <= Date.now()) {
+
+    let userId: string | null = null;
+    let parentStudentId: string | undefined;
+    let sessionId: string | undefined;
+
+    const signed = verifySignedToken(token);
+    if (signed) {
+      userId = signed.uid;
+      parentStudentId = signed.pid;
+      sessionId = signed.sid;
+    } else {
+      const memSession = sessions.get(token);
+      if (memSession && memSession.expiresAt > Date.now()) {
+        userId = memSession.userId;
+        parentStudentId = memSession.parentStudentId;
+      }
+    }
+
+    if (!userId) {
       sessions.delete(token);
       res.status(401).json({ error: 'Sesi Anda telah kedaluwarsa. Silakan login kembali.' });
       return;
     }
+
     const db = loadDatabase();
-    if (session.parentStudentId) {
-      const siswa = db.SISWA.find((s) => s.SISWA_ID === session.parentStudentId && s.STATUS === 'AKTIF');
+    if (parentStudentId) {
+      const siswa = db.SISWA.find((s) => s.SISWA_ID === parentStudentId && s.STATUS === 'AKTIF');
       if (!siswa) {
-        sessions.delete(token);
+        revokeSession(token, sessionId);
         res.status(401).json({ error: 'Data siswa tidak aktif atau tidak ditemukan.' });
         return;
       }
       req.authUser = buildVirtualParentUser(siswa);
       req.authToken = token;
+      req.authSessionId = sessionId;
       next();
       return;
     }
-    const user = db.USERS.find((u) => u.USER_ID === session.userId);
+    const user = db.USERS.find((u) => u.USER_ID === userId);
     if (!user || user.STATUS !== 'AKTIF') {
-      sessions.delete(token);
+      revokeSession(token, sessionId);
       res.status(401).json({ error: 'Akun Anda tidak aktif atau tidak ditemukan.' });
       return;
     }
@@ -151,6 +247,7 @@ function requireAuth(allowPasswordChangePending = false) {
     }
     req.authUser = user;
     req.authToken = token;
+    req.authSessionId = sessionId;
     next();
   };
 }
@@ -374,7 +471,7 @@ function buildDashboard(db: DatabaseSchema, user: StoredUser): DashboardData {
   return result;
 }
 
-async function startServer() {
+export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '15mb' }));
@@ -700,9 +797,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', requireAuth(true), async (req: AuthedRequest, res) => {
-    if (req.authToken) {
-      sessions.delete(req.authToken);
-    }
+    revokeSession(req.authToken, req.authSessionId);
     await withDbLock((db) => {
       appendAuditLog(
         db,
@@ -2040,6 +2135,12 @@ async function startServer() {
     next(err);
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createApiApp();
+
   // =========================================================================
   // VITE DEV MIDDLEWARE / PRODUCTION STATIC SERVING
   // =========================================================================
@@ -2069,7 +2170,15 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start SITAB server:', err);
-  process.exit(1);
-});
+const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const isDirectExecution =
+  !isServerlessRuntime &&
+  typeof process.argv[1] === 'string' &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  startServer().catch((err) => {
+    console.error('Failed to start SITAB server:', err);
+    process.exit(1);
+  });
+}

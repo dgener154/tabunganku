@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import type {
   AccountStatus,
@@ -43,9 +44,58 @@ export interface DatabaseSchema {
   BACKUP_LOG: BackupRecord[];
 }
 
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
+function resolveDataDir(): string {
+  if (process.env.SITAB_DATA_DIR) {
+    return path.resolve(process.env.SITAB_DATA_DIR);
+  }
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), 'sitab-data');
+  }
+  const localDir = path.resolve(process.cwd(), 'data');
+  try {
+    if (!fs.existsSync(localDir)) {
+      fs.mkdirSync(localDir, { recursive: true });
+    }
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return localDir;
+  } catch {
+    return path.join(os.tmpdir(), 'sitab-data');
+  }
+}
+
+export const DATA_DIR = resolveDataDir();
 export const DB_FILE = path.resolve(DATA_DIR, 'sitab-database.json');
 export const BACKUP_DIR = path.resolve(DATA_DIR, 'backups');
+const SESSION_SECRET_FILE = path.resolve(DATA_DIR, '.session-secret');
+
+let cachedSessionSecret: string | null = null;
+
+export function getOrCreateSessionSecret(): string {
+  const envSecret = (process.env.SITAB_SESSION_SECRET || '').trim();
+  if (envSecret.length >= 16) {
+    return envSecret;
+  }
+  if (cachedSessionSecret) {
+    return cachedSessionSecret;
+  }
+  try {
+    ensureStorageDirs();
+    if (fs.existsSync(SESSION_SECRET_FILE)) {
+      const stored = fs.readFileSync(SESSION_SECRET_FILE, 'utf-8').trim();
+      if (stored.length >= 32) {
+        cachedSessionSecret = stored;
+        return stored;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SESSION_SECRET_FILE, generated, { encoding: 'utf-8', mode: 0o600 });
+    cachedSessionSecret = generated;
+    return generated;
+  } catch {
+    cachedSessionSecret = crypto.randomBytes(32).toString('hex');
+    return cachedSessionSecret;
+  }
+}
 
 export function nowJakartaISO(): string {
   return new Date().toISOString();
